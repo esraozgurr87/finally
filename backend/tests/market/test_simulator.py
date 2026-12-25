@@ -1,6 +1,12 @@
 """Tests for GBMSimulator."""
 
-from app.market.seed_prices import SEED_PRICES
+import math
+from unittest.mock import patch
+
+import numpy as np
+import pytest
+
+from app.market.seed_prices import SEED_PRICES, TICKER_PARAMS
 from app.market.simulator import GBMSimulator
 
 
@@ -129,3 +135,39 @@ class TestGBMSimulator:
         if '.' in price_str:
             decimal_part = price_str.split('.')[1]
             assert len(decimal_part) <= 2
+
+    def test_step_follows_gbm_formula(self):
+        """Test a step against the closed-form GBM update."""
+        dt = 0.01
+        sim = GBMSimulator(tickers=["AAPL"], dt=dt, event_probability=0)
+        with patch("app.market.simulator.np.random.standard_normal", return_value=np.array([1.5])):
+            sim.step()
+
+        mu, sigma = TICKER_PARAMS["AAPL"]["mu"], TICKER_PARAMS["AAPL"]["sigma"]
+        expected = SEED_PRICES["AAPL"] * math.exp(
+            (mu - sigma**2 / 2) * dt + sigma * math.sqrt(dt) * 1.5
+        )
+        assert sim.get_price("AAPL") == pytest.approx(expected)
+
+    def test_default_tickers_have_expected_correlation(self):
+        """Test that the Cholesky factor of the full watchlist encodes the sector structure."""
+        tickers = list(SEED_PRICES)
+        sim = GBMSimulator(tickers=tickers)
+        corr = sim._cholesky @ sim._cholesky.T
+
+        def rho(a, b):
+            return corr[tickers.index(a), tickers.index(b)]
+
+        assert np.allclose(np.diag(corr), 1.0)
+        assert rho("AAPL", "MSFT") == pytest.approx(0.6)
+        assert rho("JPM", "V") == pytest.approx(0.5)
+        assert rho("AAPL", "JPM") == pytest.approx(0.3)
+        assert rho("TSLA", "NVDA") == pytest.approx(0.3)
+
+    def test_random_event_moves_price_2_to_5_percent(self):
+        """Test the size of shock events in isolation (dt=0 removes GBM movement)."""
+        for _ in range(200):
+            sim = GBMSimulator(tickers=["AAPL"], dt=0, event_probability=1.0)
+            sim.step()
+            move = abs(sim.get_price("AAPL") / SEED_PRICES["AAPL"] - 1)
+            assert 0.02 - 1e-9 <= move <= 0.05 + 1e-9

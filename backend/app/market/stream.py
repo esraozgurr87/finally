@@ -14,14 +14,13 @@ from .cache import PriceCache
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/stream", tags=["streaming"])
-
 
 def create_stream_router(price_cache: PriceCache) -> APIRouter:
     """Create the SSE streaming router with a reference to the price cache.
 
     This factory pattern lets us inject the PriceCache without globals.
     """
+    router = APIRouter(prefix="/api/stream", tags=["streaming"])
 
     @router.get("/prices")
     async def stream_prices(request: Request) -> StreamingResponse:
@@ -55,7 +54,8 @@ async def _generate_events(
 ) -> AsyncGenerator[str, None]:
     """Async generator that yields SSE-formatted price events.
 
-    Sends all prices every `interval` seconds. Stops when the client
+    Checks the cache every `interval` seconds and sends all prices if anything
+    changed. An empty object means there are no prices. Stops when the client
     disconnects (detected via request.is_disconnected()).
     """
     # Tell the client to retry after 1 second if the connection drops
@@ -76,11 +76,8 @@ async def _generate_events(
             if current_version != last_version:
                 last_version = current_version
                 prices = price_cache.get_all()
-
-                if prices:
-                    data = {ticker: update.to_dict() for ticker, update in prices.items()}
-                    payload = json.dumps(data)
-                    yield f"data: {payload}\n\n"
+                data = {ticker: update.to_dict() for ticker, update in prices.items()}
+                yield f"data: {json.dumps(data)}\n\n"
 
             await asyncio.sleep(interval)
     except asyncio.CancelledError:

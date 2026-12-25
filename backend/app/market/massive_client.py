@@ -6,12 +6,41 @@ import asyncio
 import logging
 
 from massive import RESTClient
-from massive.rest.models import SnapshotMarketType
+from massive.rest.models import SnapshotMarketType, TickerSnapshot
 
 from .cache import PriceCache
-from .interface import MarketDataSource
+from .interface import MarketDataSource, normalize_ticker, normalize_tickers
 
 logger = logging.getLogger(__name__)
+
+NANOS_PER_SECOND = 1_000_000_000
+MILLIS_PER_SECOND = 1_000
+
+
+def _extract_price(snap: TickerSnapshot) -> tuple[float, float | None] | None:
+    """Return the best available (price, Unix seconds) from a snapshot.
+
+    The API omits lastTrade on plans without trade data, and clears the day's
+    bars overnight, so fall back from the most to the least current field.
+    Returns None if the snapshot holds no usable price. The timestamp is None
+    when the API gives no time for the chosen price.
+    """
+    updated = snap.updated / NANOS_PER_SECOND if snap.updated else None
+
+    if snap.last_trade and snap.last_trade.price:
+        sip_timestamp = snap.last_trade.sip_timestamp
+        return snap.last_trade.price, (
+            sip_timestamp / NANOS_PER_SECOND if sip_timestamp else updated
+        )
+    if snap.min and snap.min.close:
+        # Unlike trades, minute bars are stamped in milliseconds
+        timestamp = snap.min.timestamp
+        return snap.min.close, timestamp / MILLIS_PER_SECOND if timestamp else updated
+    if snap.day and snap.day.close:
+        return snap.day.close, updated
+    if snap.prev_day and snap.prev_day.close:
+        return snap.prev_day.close, updated
+    return None
 
 
 class MassiveDataSource(MarketDataSource):
@@ -21,8 +50,11 @@ class MassiveDataSource(MarketDataSource):
     tickers in a single API call, then writes results to the PriceCache.
 
     Rate limits:
-      - Free tier: 5 req/min → poll every 15s (default)
-      - Paid tiers: higher limits → poll every 2-5s
+      - 5 req/min → poll every 15s (default)
+      - Higher limits → poll every 2-5s
+
+    The snapshot endpoint is not included in Massive's free Stocks Basic plan.
+    On that plan every poll is rejected and logged, and no prices appear.
     """
 
     def __init__(
@@ -40,7 +72,7 @@ class MassiveDataSource(MarketDataSource):
 
     async def start(self, tickers: list[str]) -> None:
         self._client = RESTClient(api_key=self._api_key)
-        self._tickers = list(tickers)
+        self._tickers = normalize_tickers(tickers)
 
         # Do an immediate first poll so the cache has data right away
         await self._poll_once()
@@ -48,7 +80,7 @@ class MassiveDataSource(MarketDataSource):
         self._task = asyncio.create_task(self._poll_loop(), name="massive-poller")
         logger.info(
             "Massive poller started: %d tickers, %.1fs interval",
-            len(tickers),
+            len(self._tickers),
             self._interval,
         )
 
@@ -64,13 +96,13 @@ class MassiveDataSource(MarketDataSource):
         logger.info("Massive poller stopped")
 
     async def add_ticker(self, ticker: str) -> None:
-        ticker = ticker.upper().strip()
-        if ticker not in self._tickers:
+        ticker = normalize_ticker(ticker)
+        if ticker and ticker not in self._tickers:
             self._tickers.append(ticker)
             logger.info("Massive: added ticker %s (will appear on next poll)", ticker)
 
     async def remove_ticker(self, ticker: str) -> None:
-        ticker = ticker.upper().strip()
+        ticker = normalize_ticker(ticker)
         self._tickers = [t for t in self._tickers if t != ticker]
         self._cache.remove(ticker)
         logger.info("Massive: removed ticker %s", ticker)
@@ -98,13 +130,19 @@ class MassiveDataSource(MarketDataSource):
             processed = 0
             for snap in snapshots:
                 try:
-                    price = snap.last_trade.price
-                    # Massive timestamps are Unix milliseconds → convert to seconds
-                    timestamp = snap.last_trade.timestamp / 1000.0
+                    # The ticker may have been removed while the request was in flight
+                    if snap.ticker not in self._tickers:
+                        continue
+                    extracted = _extract_price(snap)
+                    if extracted is None:
+                        logger.warning("No usable price in snapshot for %s", snap.ticker)
+                        continue
+                    price, timestamp = extracted
                     self._cache.update(
                         ticker=snap.ticker,
                         price=price,
                         timestamp=timestamp,
+                        previous_close=(snap.prev_day.close or None) if snap.prev_day else None,
                     )
                     processed += 1
                 except (AttributeError, TypeError) as e:
@@ -123,6 +161,8 @@ class MassiveDataSource(MarketDataSource):
     def _fetch_snapshots(self) -> list:
         """Synchronous call to the Massive REST API. Runs in a thread."""
         return self._client.get_snapshot_all(
-            market_type=SnapshotMarketType.STOCKS,
+            # .value matters: the SDK interpolates this into the URL, and a bare
+            # enum member renders as "SnapshotMarketType.STOCKS"
+            market_type=SnapshotMarketType.STOCKS.value,
             tickers=self._tickers,
         )

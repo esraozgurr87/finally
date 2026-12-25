@@ -25,7 +25,7 @@ MarketDataSource (ABC)
 
 | File | Purpose |
 |------|---------|
-| `models.py` | `PriceUpdate` — immutable frozen dataclass (ticker, price, previous_price, timestamp, change, direction) |
+| `models.py` | `PriceUpdate` — immutable frozen dataclass (ticker, price, previous_price, timestamp, previous_close, tick and daily change, direction) |
 | `interface.py` | `MarketDataSource` — abstract base class defining `start/stop/add_ticker/remove_ticker/get_tickers` |
 | `cache.py` | `PriceCache` — thread-safe price store with version counter for SSE change detection |
 | `seed_prices.py` | Realistic seed prices, per-ticker GBM params (drift/volatility), correlation groups |
@@ -44,18 +44,17 @@ MarketDataSource (ABC)
 
 ## Test Suite
 
-**73 tests, all passing.** 6 test modules in `backend/tests/market/`.
+**102 tests, all passing.** 7 test modules in `backend/tests/market/`. Overall coverage: 99%.
 
 | Module | Tests | Coverage |
 |--------|-------|----------|
-| test_models.py | 11 | models.py: 100% |
-| test_cache.py | 13 | cache.py: 100% |
-| test_simulator.py | 17 | simulator.py: 98% |
-| test_simulator_source.py | 10 | (integration tests) |
+| test_models.py | 13 | models.py: 100% |
+| test_cache.py | 17 | cache.py: 100% |
+| test_simulator.py | 22 | simulator.py: 99% |
+| test_simulator_source.py | 12 | (integration tests) |
 | test_factory.py | 7 | factory.py: 100% |
-| test_massive.py | 13 | massive_client.py: 56% (expected — API methods mocked) |
-
-Overall coverage: 84%.
+| test_massive.py | 25 | massive_client.py: 98% |
+| test_stream.py | 6 | stream.py: 100% |
 
 ## Code Review & Fixes Applied
 
@@ -68,6 +67,24 @@ A comprehensive code review identified 7 issues. All were resolved:
 5. **Correlation constants cleaned up** — removed unused `DEFAULT_CORR`, consolidated into `CROSS_GROUP_CORR`
 6. **Unused test imports removed** — `pytest`, `math`, `asyncio` cleaned from 4 test files
 7. **Massive test mocks fixed** — `source._client` set in tests, patches target correct names
+
+## Hardening Pass (2026-12-25)
+
+Two bugs meant no price could load with a real `MASSIVE_API_KEY`. The original tests used `MagicMock` snapshots, which hid both:
+
+1. **Wrong trade field** — the client read `last_trade.timestamp`, which the SDK does not have, so every snapshot was skipped. It now reads `sip_timestamp` (nanoseconds).
+2. **Wrong URL** — the enum member was interpolated into the request path. The client now passes `.value`.
+
+Also changed:
+
+- Price fallback (minute bar, day bar, previous close) for plans where `lastTrade` is omitted
+- `previous_close`, `day_change` and `day_change_percent` on `PriceUpdate`, for the watchlist's daily change
+- Ticker normalization in both sources (previously only Massive's add/remove)
+- Ticker removals bump the cache version, so SSE clients see them; a removal during an in-flight poll sticks
+- `create_stream_router()` returns a fresh router per call
+- Tests for the SSE endpoint, GBM formula, correlations, shock size and concurrent cache writes
+
+The client has not been run against the live API. The snapshot endpoint requires a paid Massive plan.
 
 ## Demo
 

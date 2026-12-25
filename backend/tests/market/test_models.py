@@ -75,3 +75,20 @@ class TestPriceUpdate:
 
         with pytest.raises(AttributeError):
             update.price = 200.00  # Should raise error
+
+    def test_day_change(self):
+        """Test daily change relative to the previous close."""
+        update = PriceUpdate(
+            ticker="AAPL", price=190.0, previous_price=189.9, previous_close=200.0
+        )
+        assert update.day_change == -10.0
+        assert update.day_change_percent == -5.0
+        assert update.to_dict()["previous_close"] == 200.0
+        assert update.to_dict()["day_change"] == -10.0
+        assert update.to_dict()["day_change_percent"] == -5.0
+
+    def test_day_change_unknown_without_previous_close(self):
+        """Test that daily change is None, not 0, when it cannot be computed."""
+        update = PriceUpdate(ticker="AAPL", price=190.0, previous_price=189.9)
+        assert update.day_change is None
+        assert update.day_change_percent is None

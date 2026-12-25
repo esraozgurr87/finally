@@ -1,5 +1,7 @@
 """Tests for PriceCache."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 from app.market.cache import PriceCache
 
 
@@ -101,3 +103,39 @@ class TestPriceCache:
         cache = PriceCache()
         update = cache.update("AAPL", 190.12345)
         assert update.price == 190.12
+
+    def test_zero_timestamp_is_kept(self):
+        """Test that an explicit timestamp of 0 is not replaced by the clock."""
+        assert PriceCache().update("AAPL", 190.00, timestamp=0.0).timestamp == 0.0
+
+    def test_remove_bumps_version_only_if_present(self):
+        """Test that readers can detect a removal through the version."""
+        cache = PriceCache()
+        cache.update("AAPL", 190.00)
+        version = cache.version
+        cache.remove("NOPE")
+        assert cache.version == version
+        cache.remove("AAPL")
+        assert cache.version == version + 1
+
+    def test_previous_close_carries_forward(self):
+        """Test that previous_close persists until a new one is given."""
+        cache = PriceCache()
+        cache.update("AAPL", 190.00, previous_close=188.00)
+        assert cache.update("AAPL", 191.00).previous_close == 188.00
+        assert cache.update("AAPL", 191.00, previous_close=191.00).previous_close == 191.00
+
+    def test_concurrent_updates(self):
+        """Test that no update is lost when several threads write at once."""
+        cache = PriceCache()
+
+        def write(ticker: str) -> None:
+            for i in range(1000):
+                cache.update(ticker, 100.0 + i)
+
+        tickers = [f"T{i}" for i in range(8)]
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(write, tickers))
+
+        assert cache.version == 8000
+        assert all(cache.get_price(t) == 1099.0 for t in tickers)

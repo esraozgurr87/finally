@@ -2,6 +2,14 @@
 
 Reference documentation for the Massive (formerly Polygon.io) REST API as used in FinAlly.
 
+> **Correction (2026-12-25), checked against `massive` 2.2.0 and the live docs.** Some samples below are wrong. The implementation in `backend/app/market/massive_client.py` is authoritative.
+>
+> - `last_trade.timestamp` does not exist. Use `last_trade.sip_timestamp`, in **nanoseconds**. `updated` is also nanoseconds; `min.timestamp` is milliseconds.
+> - `day.previous_close` and `day.change_percent` do not exist. Use `prev_day.close` and `todays_change_percent`.
+> - Pass `SnapshotMarketType.STOCKS.value`, not the enum member, or the SDK builds an invalid URL.
+> - `last_trade` is omitted on plans that do not include trades.
+> - The snapshot endpoint is **not** included in the free Stocks Basic plan.
+
 ## Overview
 
 - **Base URL**: `https://api.massive.com` (legacy `https://api.polygon.io` still supported)
