@@ -1,11 +1,13 @@
 """Integration tests for SimulatorDataSource."""
 
 import asyncio
+from unittest.mock import patch
 
 import pytest
 
 from app.market.cache import PriceCache
-from app.market.simulator import SimulatorDataSource
+from app.market.seed_prices import SEED_PRICES
+from app.market.simulator import GBMSimulator, SimulatorDataSource
 
 
 @pytest.mark.asyncio
@@ -94,20 +96,57 @@ class TestSimulatorDataSource:
         await source.stop()
 
     async def test_exception_resilience(self):
-        """Test that simulator continues running after errors."""
+        """Test that the loop keeps publishing after a step raises."""
         cache = PriceCache()
-        source = SimulatorDataSource(price_cache=cache, update_interval=0.05)
+        source = SimulatorDataSource(price_cache=cache, update_interval=0.01)
+        steps = 0
 
-        # Start with a valid ticker
+        def flaky_step(_self):
+            nonlocal steps
+            steps += 1
+            if steps == 1:
+                raise RuntimeError("boom")
+            return {"AAPL": 123.45}
+
+        with patch.object(GBMSimulator, "step", flaky_step):
+            await source.start(["AAPL"])
+            async with asyncio.timeout(5):
+                while cache.get_price("AAPL") != 123.45:
+                    await asyncio.sleep(0.01)
+            await source.stop()
+
+        assert steps >= 2
+
+    async def test_tickers_are_normalized(self):
+        """Test that case and whitespace variants are the same ticker."""
+        cache = PriceCache()
+        source = SimulatorDataSource(price_cache=cache, update_interval=10)
+        await source.start([" aapl", "AAPL", ""])
+        assert source.get_tickers() == ["AAPL"]
+        assert cache.get_price("AAPL") == SEED_PRICES["AAPL"]
+
+        await source.add_ticker("tsla ")
+        await source.add_ticker("  ")
+        assert source.get_tickers() == ["AAPL", "TSLA"]
+
+        await source.remove_ticker("aapl")
+        assert source.get_tickers() == ["TSLA"]
+        assert "AAPL" not in cache
+
+        await source.stop()
+
+    async def test_seed_price_is_previous_close(self):
+        """Test that re-adding a ticker does not reset its daily reference."""
+        cache = PriceCache()
+        source = SimulatorDataSource(price_cache=cache, update_interval=10)
         await source.start(["AAPL"])
+        cache.update("AAPL", 200.00)
 
-        # Wait for some updates
-        await asyncio.sleep(0.15)
+        await source.add_ticker("AAPL")
 
-        # Task should still be running
-        assert source._task is not None
-        assert not source._task.done()
-
+        update = cache.get("AAPL")
+        assert update.price == 200.00
+        assert update.previous_close == SEED_PRICES["AAPL"]
         await source.stop()
 
     async def test_custom_update_interval(self):

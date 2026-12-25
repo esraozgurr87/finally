@@ -5,12 +5,26 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 
 
+def normalize_ticker(ticker: str) -> str:
+    """Canonical form of a ticker symbol: uppercase, no surrounding whitespace."""
+    return ticker.strip().upper()
+
+
+def normalize_tickers(tickers: list[str]) -> list[str]:
+    """Normalize symbols, dropping blanks and duplicates but keeping order."""
+    normalized = (normalize_ticker(t) for t in tickers)
+    return list(dict.fromkeys(t for t in normalized if t))
+
+
 class MarketDataSource(ABC):
     """Contract for market data providers.
 
     Implementations push price updates into a shared PriceCache on their own
     schedule. Downstream code never calls the data source directly for prices —
     it reads from the cache.
+
+    Implementations normalize every ticker they are given (see normalize_ticker),
+    so " aapl " and "AAPL" are the same symbol whichever source is active.
 
     Lifecycle:
         source = create_market_data_source(cache)
