@@ -1,0 +1,38 @@
+# Allowlist: only the two source trees enter the build context.
+*
+!frontend
+!backend
+
+# Secrets
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+
+# Local databases. The root db/ is already outside the allowlist; backend/db/ is
+# source code and must stay in.
+/db
+backend/**/*.db
+backend/**/*.db-*
+backend/**/*.sqlite*
+
+# Dependencies, build output, caches
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/*.py[co]
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.coverage*
+**/coverage
+**/htmlcov
+**/*.tsbuildinfo
+**/.DS_Store
+**/.git
+frontend/out
+frontend/test-results
+frontend/playwright-report
+backend/static
+backend/tests

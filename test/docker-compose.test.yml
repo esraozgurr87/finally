@@ -1,0 +1,45 @@
+# npm run test:docker
+# or, for some of the tests:
+#   docker compose -f docker-compose.test.yml run --build --rm playwright npx playwright test chat
+#   docker compose -f docker-compose.test.yml down -v
+name: finally-e2e
+
+services:
+  # Not named "app": Chrome forces HTTPS on that host name (HSTS preload)
+  finally:
+    build: ..
+    image: finally-e2e-app
+    environment:
+      LLM_MOCK: "true"
+      MASSIVE_API_KEY: ""
+      OPENROUTER_API_KEY: ""
+    # In memory, so every container start has a new database
+    tmpfs:
+      - /app/db:mode=1777
+    healthcheck:
+      interval: 2s
+
+  playwright:
+    image: finally-e2e-playwright
+    build:
+      context: .
+      # The image version must equal the @playwright/test version in package.json
+      dockerfile_inline: |
+        FROM mcr.microsoft.com/playwright:v1.66.1-noble
+        WORKDIR /e2e
+        COPY package.json package-lock.json ./
+        RUN npm ci --no-audit --no-fund
+        COPY . .
+    command: npx playwright test
+    environment:
+      BASE_URL: http://finally:8000
+      FRESH_DB: ${FRESH_DB:-true}
+      CI: "true"
+    depends_on:
+      finally:
+        condition: service_healthy
+    init: true
+    ipc: host
+    volumes:
+      - ./test-results:/e2e/test-results
+      - ./playwright-report:/e2e/playwright-report

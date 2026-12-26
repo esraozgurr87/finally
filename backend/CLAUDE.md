@@ -7,6 +7,30 @@ cd backend
 uv sync --extra dev   # Install all dependencies including test/lint tools
 ```
 
+Run the server with one worker (prices and locks are in memory):
+
+```bash
+uv run uvicorn app.main:app --port 8001   # 8000 is for the container
+```
+
+`FINALLY_DB_PATH` and `FINALLY_STATIC_DIR` override the database file and frontend directory.
+
+## Structure
+
+- `app/main.py` — `create_app()` and the lifespan: loads `<root>/.env`, initializes the DB, starts market data, records a snapshot at startup and every 30 s
+- `app/api/` — thin routers (`health`, `portfolio`, `watchlist`, `chat`) and `errors.py`; every error is `{"detail": "<string>"}`
+- `app/services/trading.py` — `TradingService`, used by both the API and the chat; it is `app.state.trading_service`
+- `app/static.py` — serves the frontend export for paths no API route claims
+- `app/llm/` — chat prompt, LLM call, mock and action execution
+- `app/market/` — prices and SSE (below)
+- `db/` — SQLite schema and queries
+
+Things to preserve:
+
+- Change trades and the watchlist only through `TradingService`. Its locks keep price feeds equal to watchlist ∪ positions, and keep valuations from seeing half a trade.
+- Uvicorn waits for open responses before the lifespan shutdown runs. `main.py` therefore sets `app.state.shutdown` from the signal handler, which ends the SSE streams. Any new long-lived response must watch it too.
+- API tests use the `app` / `client` fixtures in `tests/api/conftest.py` (temp DB, simulator, `LLM_MOCK`, no real `.env`).
+
 ## Market Data API
 
 The market data subsystem lives in `app/market/`. Use these imports:
@@ -36,7 +60,7 @@ from app.market import PriceCache, PriceUpdate, MarketDataSource, create_market_
 ```python
 from app.market import create_stream_router
 
-router = create_stream_router(price_cache)  # Returns FastAPI APIRouter
+router = create_stream_router(price_cache, shutdown)  # Returns FastAPI APIRouter
 # Endpoint: GET /api/stream/prices (text/event-stream)
 ```
 
@@ -55,7 +79,7 @@ Default tickers: AAPL, GOOGL, MSFT, AMZN, TSLA, NVDA, META, JPM, V, NFLX. Seed p
 ```bash
 uv run --extra dev pytest -v              # All tests
 uv run --extra dev pytest --cov=app       # With coverage
-uv run --extra dev ruff check app/ tests/ # Lint
+uv run --extra dev ruff check .          # Lint
 ```
 
 ## Demo

@@ -1,0 +1,22 @@
+# Optional alternative to scripts/start_*: docker compose up --build
+# Compose reads .env from this directory if it exists. It uses the same
+# container name and volume as the scripts, so the data is shared.
+name: finally
+
+services:
+  app:
+    build: .
+    image: finally
+    container_name: finally
+    ports:
+      - "127.0.0.1:${FINALLY_PORT:-8000}:8000"
+    environment:
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      MASSIVE_API_KEY: ${MASSIVE_API_KEY:-}
+      LLM_MOCK: ${LLM_MOCK:-false}
+    volumes:
+      - finally-data:/app/db
+
+volumes:
+  finally-data:
+    name: finally-data

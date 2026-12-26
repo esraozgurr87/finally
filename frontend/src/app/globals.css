@@ -1,0 +1,196 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Archivo Variable", "Helvetica Neue", Arial, sans-serif;
+
+  --color-base: #0d1117;
+  --color-panel: #121820;
+  --color-raised: #1a222d;
+  --color-line: #28323f;
+  --color-edge: #3a4656;
+  --color-ink: #e6edf3;
+  --color-muted: #93a1b2;
+
+  /* Yellow marks the instrument in focus, blue your money, purple what acts. */
+  --color-focus: #ecad0a;
+  --color-money: #209dd7;
+  --color-act: #753991;
+  --color-act-hover: #8a49a8;
+
+  --color-up: #2eb88a;
+  --color-down: #f0645c;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    background: var(--color-base);
+    color: var(--color-ink);
+    font-size: 13px;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-money);
+    outline-offset: -2px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-edge) transparent;
+  }
+}
+
+@layer components {
+  /* Below 900px the page scrolls; above it the workstation fills the window. */
+  .shell {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    min-height: 100dvh;
+  }
+  .workspace {
+    display: grid;
+    gap: 1px;
+    background: var(--color-line);
+    grid-template-areas: "center" "left";
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .left {
+    grid-area: left;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-height: 0;
+  }
+  .center {
+    grid-area: center;
+    display: grid;
+    gap: 1px;
+    min-height: 0;
+    grid-template-rows: 340px 240px minmax(160px, auto);
+  }
+  .chat {
+    position: fixed;
+    z-index: 20;
+    inset: 0 0 0 auto;
+    width: min(360px, 100vw);
+    border-left: 1px solid var(--color-edge);
+    box-shadow: -16px 0 40px rgb(0 0 0 / 0.45);
+  }
+  .watch-row {
+    height: clamp(33px, (100dvh - 420px) / 10, 46px);
+  }
+
+  @media (min-width: 900px) {
+    .shell {
+      height: 100dvh;
+    }
+    .workspace {
+      grid-template-areas: "left center";
+      grid-template-columns: 292px minmax(0, 1fr);
+    }
+    .chat {
+      top: 49px;
+    }
+    .center {
+      overflow-y: auto;
+      grid-template-rows: minmax(250px, 1.4fr) minmax(180px, 1fr) minmax(150px, 0.8fr);
+    }
+  }
+
+  @media (min-width: 1200px) {
+    .workspace[data-chat="open"] {
+      grid-template-areas: "left center chat";
+      grid-template-columns: 300px minmax(0, 1fr) 320px;
+    }
+    .chat {
+      position: static;
+      grid-area: chat;
+      width: auto;
+      border-left: 0;
+      box-shadow: none;
+    }
+  }
+
+  .field {
+    height: 32px;
+    min-width: 0;
+    border: 1px solid var(--color-edge);
+    border-radius: 3px;
+    background: var(--color-base);
+    padding-inline: 8px;
+  }
+  .field::placeholder {
+    color: var(--color-muted);
+  }
+  .button {
+    height: 32px;
+    border-radius: 3px;
+    background: var(--color-act);
+    padding-inline: 12px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .button:hover:not(:disabled) {
+    background: var(--color-act-hover);
+  }
+  .button:disabled {
+    opacity: 0.55;
+  }
+
+  /* The class is set for a moment on each tick, then removed so the tint fades. */
+  .flash {
+    border-radius: 2px;
+    transition: background-color 500ms ease-out;
+  }
+  .flash-up {
+    background-color: rgb(46 184 138 / 0.35);
+    transition: none;
+  }
+  .flash-down {
+    background-color: rgb(240 100 92 / 0.35);
+    transition: none;
+  }
+
+  .thinking i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-muted);
+    animation: thinking 1.2s infinite ease-in-out;
+  }
+  .thinking i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .thinking i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .flash {
+      transition: none;
+    }
+    .flash-up,
+    .flash-down {
+      background-color: transparent;
+    }
+    .thinking i {
+      animation: none;
+    }
+  }
+}
+
+@keyframes thinking {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+  30% {
+    opacity: 1;
+  }
+}

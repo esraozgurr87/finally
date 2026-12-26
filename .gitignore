@@ -14,8 +14,6 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
 parts/
 sdist/
 var/
@@ -58,8 +56,8 @@ cover/
 # Django stuff:
 *.log
 local_settings.py
-db.sqlite3
-db.sqlite3-journal
+/db.sqlite3
+/db.sqlite3-journal
 
 # Flask stuff:
 instance/
@@ -205,3 +203,30 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# macOS
+.DS_Store
+
+# Local environment overrides (.env itself is listed above)
+.env.local
+.env.*.local
+
+# Frontend
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+/frontend/out/
+/frontend/coverage/
+# Frontend export copied next to the backend
+/backend/static/
+
+# Runtime SQLite database, with its WAL files. Keep this anchored to the root:
+# backend/db/ is source code.
+/db/finally.db*
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/

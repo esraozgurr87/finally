@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import threading
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -71,6 +72,17 @@ class TestGenerateEvents:
         """Test that the generator ends once the client has gone."""
         events = _generate_events(PriceCache(), _make_request(disconnected=True))
         assert [e async for e in events] == ["retry: 1000\n\n"]
+
+    async def test_stops_on_shutdown(self):
+        """Test that an open stream ends when the server shuts down."""
+        shutdown = threading.Event()
+        cache = PriceCache()
+        events = _generate_events(cache, _make_request(), interval=0.001, shutdown=shutdown)
+        await anext(events)
+        await anext(events)
+        shutdown.set()
+        async with asyncio.timeout(5):
+            assert [e async for e in events] == []
 
 
 @pytest.mark.asyncio
